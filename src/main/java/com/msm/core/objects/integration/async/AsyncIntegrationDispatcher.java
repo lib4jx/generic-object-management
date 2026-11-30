@@ -6,6 +6,7 @@ import com.msm.core.objects.exception.ObjectErrors;
 import com.msm.core.objects.integration.IntegrationClient;
 import com.msm.core.objects.integration.data.AsyncProperties;
 import com.msm.core.objects.integration.data.ConnectorProperties;
+import com.msm.core.objects.transaction.AfterCommit;
 import com.msm.core.security.RequestContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 

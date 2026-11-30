@@ -6,6 +6,7 @@ import com.msm.core.metadata.typesafe.DataRecord;
 import com.msm.core.objects.audit.changelog.ManualChangeLog;
 import com.msm.core.objects.entity.metadata.IntegrationTaskMeta;
 import com.msm.core.objects.exception.ObjectErrors;
+import com.msm.core.objects.transaction.AfterCommit;
 import com.msm.core.security.RequestContextHolder;
 import lombok.RequiredArgsConstructor;
 

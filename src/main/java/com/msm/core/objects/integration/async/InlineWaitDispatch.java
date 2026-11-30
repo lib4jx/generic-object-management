@@ -1,6 +1,7 @@
 package com.msm.core.objects.integration.async;
 
 import com.msm.core.objects.exception.ObjectErrors;
+import com.msm.core.objects.transaction.AfterCommit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;

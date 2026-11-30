@@ -583,6 +583,9 @@ Trạng thái: `PENDING_EXPORT → EXPORTING → COMPLETED | FAILED`.
 
 - Gọi `POST /generic/objects/exportjob` với body `{ objectName, filterCriteria }`. File được tạo từ template Excel trên S3 (`exports.template` hoặc `exports.objects.<obj>.template`), rồi stream lên S3. Export chạy bất đồng bộ trên executor `dataExchangeTaskExecutor`, nên service cần bật `@EnableAsync`.
 - `GET /generic/objects/exportjob/{id}` trả về `downloadUrl` (presigned).
+- Từ 2.8.0, job chỉ được đưa vào `dataExchangeTaskExecutor` **sau khi transaction tạo job commit**. Trước đó, luồng export có thể chạy khi job chưa commit, không thấy job (`Object[exportjob] not found`) và job nằm mãi ở `PENDING_EXPORT`. Transaction rollback thì không export. Gọi ngoài transaction thì gửi ngay.
+- Từ 2.8.0, **lỗi ở bất kỳ bước nào** (đánh dấu `EXPORTING`, đọc template từ S3, nhận diện header, tạo hay ghi multipart upload, ghi `COMPLETED`) đưa job về `FAILED` kèm `errorMessage`. Multipart upload chỉ bị abort khi đã được tạo. Trước đó, lỗi xảy ra trước bước ghi dữ liệu (ví dụ thiếu template trên S3) để job nằm mãi ở `EXPORTING`.
+- Queue của `dataExchangeTaskExecutor` đầy thì `CallerRunsPolicy` chạy export ngay trên luồng request, sau commit: lỗi khi đó làm request trả lỗi dù job đã lưu (job vẫn thành `FAILED`).
 
 **Đường dẫn file trên S3:** `{tenantCode}/{aws.s3.sub-folder}/{objectName}/{yyyyMMdd}/{uuid}_{epochMillis}.{ext}`.
 
@@ -655,4 +658,4 @@ Trạng thái: `PENDING_EXPORT → EXPORTING → COMPLETED | FAILED`.
 
 - `MasterDataApiService` và chế độ chạy localhost có URL viết cứng trong code.
 - `ExportJobMeta.TABLE` dùng schema `"bhc"`, trong khi các Meta khác không có schema.
-- Test tự động mới chỉ có cho phần cấu hình import, `ImportFileService` và `FileReaderService.getSheetNames` (`./gradlew test`).
+- Test tự động mới chỉ có cho phần cấu hình import, `ImportFileService`, `FileReaderService.getSheetNames`, export job (`ExportJobService`, `ExportExcelService`: gửi sau commit, các nhánh lỗi) và integration task (`./gradlew test`).

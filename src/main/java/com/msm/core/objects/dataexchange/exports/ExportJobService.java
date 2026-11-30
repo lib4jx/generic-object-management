@@ -15,10 +15,12 @@ import com.msm.core.objects.dataexchange.imports.s3.S3FileUtils;
 import com.msm.core.objects.entity.metadata.ExportJobMeta;
 import com.msm.core.objects.entity.metadata.ImportJobMeta;
 import com.msm.core.objects.repository.ObjectQueryRepository;
+import com.msm.core.objects.transaction.AfterCommit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -29,6 +31,7 @@ public class ExportJobService {
     private final ObjectQueryRepository internalObjectQueryRepository;
     private final ExportExcelService exportExcelService;
     private final S3FileUtils s3FileUtils;
+    private final AfterCommit afterCommit = new AfterCommit();
 
     @Handler(resource = ExportJobMeta.OBJECT_NAME, action = Constants.FilterAction.FILTER_OBJECT_BY_ID)
     public Map<String, Object> filterExportJob(ActionContext<ObjectFilterRequest> actionContext) {
@@ -84,12 +87,18 @@ public class ExportJobService {
                 exportJobRecord.get(ExportJobMeta.ID)
         );
 
-        exportExcelService.exportExcelData(s3FileUtils.getOrDefaultRootFolder(), exportJobMap);
-        log.info(
-                "SUBMITTED export - thread={}, exportId={}",
-                Thread.currentThread().getName(),
-                exportId
-        );
+        // Only once the job row is committed: the export thread reads it in a new transaction, and a rolled-back
+        // create must not export. It gets its own copy, as it changes the status while this map is the response.
+        String rootFolder = s3FileUtils.getOrDefaultRootFolder();
+        Map<String, Object> exportJobForExport = new HashMap<>(exportJobMap);
+        afterCommit.run(() -> {
+            exportExcelService.exportExcelData(rootFolder, exportJobForExport);
+            log.info(
+                    "SUBMITTED export - thread={}, exportId={}",
+                    Thread.currentThread().getName(),
+                    exportId
+            );
+        });
         return exportJobMap;
     }
 }

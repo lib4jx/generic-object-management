@@ -32,6 +32,7 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.scheduling.annotation.Async;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
@@ -42,6 +43,7 @@ import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,9 +69,28 @@ public class ExportExcelService {
     private static final String MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 
+    /**
+     * Writes the export file and records the job's end. Whatever fails, from marking the job EXPORTING to recording it
+     * COMPLETED, the job ends FAILED with the error, and the multipart upload is aborted once it was created.
+     */
     @Async("dataExchangeTaskExecutor")
     public void exportExcelData(String schemaFolder, Map<String, Object> exportJobMap) {
         DataRecord exportJobRecord = DataRecord.ofNullable(exportJobMap);
+        AtomicLong totalRow = new AtomicLong(0);
+        MultipartUpload upload = new MultipartUpload();
+        try {
+            writeExport(schemaFolder, exportJobRecord, totalRow, upload);
+        } catch (Exception e) {
+            // last boundary of the async job: any failure must end the job FAILED, or it stays in progress forever
+            log.error("Error while exporting {}: {}", exportJobRecord.get(ExportJobMeta.ID), e.getMessage(), e);
+            abortUpload(upload, e);
+            failJob(exportJobRecord, totalRow, e);
+            throw Lombok.sneakyThrow(e);
+        }
+    }
+
+    private void writeExport(String schemaFolder, DataRecord exportJobRecord, AtomicLong totalRow, MultipartUpload upload)
+            throws IOException {
         exportJobTransactionService.markExporting(exportJobRecord);
         log.info(
                 "[EXPORT-ASYNC-1] ENTER exportExcelData, exportId={}, thread={}",
@@ -115,8 +136,8 @@ public class ExportExcelService {
 
         CreateMultipartUploadResponse createResponse = s3Client.createMultipartUpload(createRequest);
         String uploadId = createResponse.uploadId();
+        upload.created(bucketName, s3Key, uploadId);
         List<CompletedPart> completedParts = new ArrayList<>();
-        AtomicLong totalRow = new AtomicLong(0);
         try (
                 ByteArrayInputStream s3InputStream = new ByteArrayInputStream(templateBytes);
                 XSSFWorkbook workbook = new XSSFWorkbook(s3InputStream);
@@ -201,17 +222,48 @@ public class ExportExcelService {
                     .with(ExportJobMeta.FILE_INFO, s3FileInfoRecord.getValues())
                     .with(ExportJobMeta.STATUS, ExportStatus.COMPLETED.name());
             exportJobTransactionService.markCompleted(exportJobRecord);
-        } catch (Exception e) {
-            log.error("Error while process multipart upload to s3: {}", e.getMessage(), e);
+        }
+    }
+
+    private void abortUpload(MultipartUpload upload, Exception failure) {
+        if (!upload.isCreated()) {
+            return;
+        }
+        try {
             s3Client.abortMultipartUpload(AbortMultipartUploadRequest.builder()
-                    .bucket(bucketName).key(s3Key).uploadId(uploadId).build());
-            exportJobRecord
-                    .with(ExportJobMeta.TOTAL_ROWS, totalRow.get())
-                    .with(ExportJobMeta.COMPLETED_AT, Instant.now())
-                    .with(ExportJobMeta.ERROR_MESSAGE, e.getMessage())
-                    .with(ExportJobMeta.STATUS, ExportStatus.FAILED.name());
+                    .bucket(upload.bucketName).key(upload.key).uploadId(upload.uploadId).build());
+        } catch (SdkException abortFailure) {
+            failure.addSuppressed(abortFailure);
+        }
+    }
+
+    private void failJob(DataRecord exportJobRecord, AtomicLong totalRow, Exception failure) {
+        exportJobRecord
+                .with(ExportJobMeta.TOTAL_ROWS, totalRow.get())
+                .with(ExportJobMeta.COMPLETED_AT, Instant.now())
+                .with(ExportJobMeta.ERROR_MESSAGE, failure.getMessage())
+                .with(ExportJobMeta.STATUS, ExportStatus.FAILED.name());
+        try {
             exportJobTransactionService.markFailed(exportJobRecord);
-            throw Lombok.sneakyThrow(e);
+        } catch (RuntimeException markFailure) {
+            failure.addSuppressed(markFailure);
+        }
+    }
+
+    /** The multipart upload of the export file, once created: what an abort needs. */
+    private static final class MultipartUpload {
+        private String bucketName;
+        private String key;
+        private String uploadId;
+
+        void created(String bucketName, String key, String uploadId) {
+            this.bucketName = bucketName;
+            this.key = key;
+            this.uploadId = uploadId;
+        }
+
+        boolean isCreated() {
+            return uploadId != null;
         }
     }
 
