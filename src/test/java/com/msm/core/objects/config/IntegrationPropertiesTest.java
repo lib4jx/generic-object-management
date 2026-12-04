@@ -285,4 +285,51 @@ class IntegrationPropertiesTest {
         // Act / Assert
         assertThatThrownBy(properties::validate).hasMessageContaining("cannot be combined with strict-json-mode");
     }
+
+    @Test
+    void oauth2TokenTimeoutsBindAndValidate() {
+        // Arrange
+        IntegrationProperties properties = bind(oauth2Bip(Map.of("connect-timeout-ms", "2000", "read-timeout-ms", "4000")));
+
+        // Act / Assert
+        assertThat(properties.getConnectors().get("bip").getAuth().getProperties())
+                .containsEntry("connectTimeoutMs", "2000")
+                .containsEntry("readTimeoutMs", "4000");
+        assertThatCode(properties::validate).doesNotThrowAnyException();
+    }
+
+    @Test
+    void oauth2TokenTimeoutNotPositiveFails() {
+        // Arrange
+        IntegrationProperties zeroRead = bind(oauth2Bip(Map.of("read-timeout-ms", "0")));
+        IntegrationProperties negativeConnect = bind(oauth2Bip(Map.of("connect-timeout-ms", "-1")));
+
+        // Act / Assert
+        assertThatThrownBy(zeroRead::validate)
+                .hasMessageContaining("integration.connectors.bip.auth.properties.read-timeout-ms must be > 0");
+        assertThatThrownBy(negativeConnect::validate)
+                .hasMessageContaining("integration.connectors.bip.auth.properties.connect-timeout-ms must be > 0");
+    }
+
+    @Test
+    void oauth2TokenTimeoutNotANumberFails() {
+        // Arrange
+        IntegrationProperties properties = bind(oauth2Bip(Map.of("read-timeout-ms", "10s")));
+
+        // Act / Assert
+        assertThatThrownBy(properties::validate).hasMessageContaining("integration.connectors.bip.auth.properties:");
+    }
+
+    @Test
+    void oauth2PasswordTokenTimeoutIsValidatedToo() {
+        // Arrange
+        IntegrationProperties properties = bind(Map.of(
+                "integration.connectors.wms.base-url", "https://wms",
+                "integration.connectors.wms.auth.provider", "oauth2-password",
+                "integration.connectors.wms.auth.properties.read-timeout-ms", "0"));
+
+        // Act / Assert
+        assertThatThrownBy(properties::validate)
+                .hasMessageContaining("integration.connectors.wms.auth.properties.read-timeout-ms must be > 0");
+    }
 }

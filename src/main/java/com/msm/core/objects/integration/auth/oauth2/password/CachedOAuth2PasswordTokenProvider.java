@@ -4,7 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.msm.core.commons.Utils;
 import com.msm.core.objects.cache.RedisCacheOperator;
 import com.msm.core.objects.config.IntegrationProperties;
-import com.msm.core.objects.integration.RequestClient;
+import com.msm.core.objects.integration.TokenRequestClientRegistry;
 import com.msm.core.objects.integration.auth.RedisKeyGeneratorOptimized;
 import com.msm.core.objects.integration.auth.common.TokenProvider;
 import com.msm.core.objects.integration.context.HttpRequestContext;
@@ -29,7 +29,8 @@ import java.util.Map;
 @Slf4j
 @RequiredArgsConstructor
 public class CachedOAuth2PasswordTokenProvider implements TokenProvider {
-    private final RequestClient requestClient;
+    /** Token call client per connector, with the {@code auth.properties} timeouts. */
+    private final TokenRequestClientRegistry requestClients;
     private final RetryExecutor retryExecutor;
     private final IntegrationProperties integrationProperties;
     private final RedisCacheOperator redisCacheOperator;
@@ -56,14 +57,14 @@ public class CachedOAuth2PasswordTokenProvider implements TokenProvider {
     private OAuth2Token retryFetchToken(HttpRequestContext ctx, OAuth2PasswordProperties oAuth2Context) {
         HttpRequestContext authRequestContext = createAuthContext(ctx.getConnectorName(), oAuth2Context);
         try {
-            return retryExecutor.execute(authRequestContext, () -> fetchToken(oAuth2Context));
+            return retryExecutor.execute(authRequestContext, () -> fetchToken(ctx.getConnectorName(), oAuth2Context));
         } catch (Exception ex) {
             ctx.addEvents(authRequestContext.getEvents());
             throw ex;
         }
     }
 
-    private OAuth2Token fetchToken(OAuth2PasswordProperties oAuth2Context) {
+    private OAuth2Token fetchToken(String connectorName, OAuth2PasswordProperties oAuth2Context) {
         HttpHeaders headers = new HttpHeaders();
         Utils.CL.emptyIfNull(oAuth2Context.getHeaders()).forEach(headers::add);
         if(Utils.CL.isEmpty(oAuth2Context.getHeaders())) {
@@ -71,7 +72,7 @@ public class CachedOAuth2PasswordTokenProvider implements TokenProvider {
         }
 
         Map<String, String> formBody = buildBody(oAuth2Context);
-        Object response = requestClient.post(
+        Object response = requestClients.get(connectorName).post(
                 oAuth2Context.getTokenUrl(),
                 "",
                 headers,

@@ -89,6 +89,7 @@ import com.msm.core.objects.integration.DefaultRequestClient;
 import com.msm.core.objects.integration.IntegrationClient;
 import com.msm.core.objects.integration.IntegrationClientExchange;
 import com.msm.core.objects.integration.RequestClient;
+import com.msm.core.objects.integration.TokenRequestClientRegistry;
 import com.msm.core.objects.integration.async.AsyncIntegrationDispatcher;
 import com.msm.core.objects.integration.async.AsyncIntegrationHandler;
 import com.msm.core.objects.integration.async.AsyncIntegrationHandlerRegistry;
@@ -772,22 +773,22 @@ public class MsmAutoConfiguration {
 
     @Bean
     public TokenProvider cachedOAuth2TokenManager(
-            @Qualifier("integrationRequestClient") RequestClient requestClient,
+            TokenRequestClientRegistry tokenRequestClientRegistry,
             @Qualifier("handleRequestRetry") RetryExecutor handleRequestRetry,
             IntegrationProperties integrationProperties,
             @Qualifier("redisCacheOperatorService") RedisCacheOperator redisCacheOperator
     ) {
-        return new CachedOAuth2TokenProvider(requestClient, handleRequestRetry, integrationProperties, redisCacheOperator);
+        return new CachedOAuth2TokenProvider(tokenRequestClientRegistry, handleRequestRetry, integrationProperties, redisCacheOperator);
     }
 
     @Bean
     public TokenProvider cachedOAuth2PasswordTokenManager(
-            @Qualifier("integrationRequestClient") RequestClient requestClient,
+            TokenRequestClientRegistry tokenRequestClientRegistry,
             @Qualifier("handleRequestRetry") RetryExecutor handleRequestRetry,
             IntegrationProperties integrationProperties,
             @Qualifier("redisCacheOperatorService") RedisCacheOperator redisCacheOperator
     ) {
-        return new CachedOAuth2PasswordTokenProvider(requestClient, handleRequestRetry, integrationProperties, redisCacheOperator);
+        return new CachedOAuth2PasswordTokenProvider(tokenRequestClientRegistry, handleRequestRetry, integrationProperties, redisCacheOperator);
     }
 
     @Bean
@@ -830,6 +831,15 @@ public class MsmAutoConfiguration {
     @ConditionalOnMissingBean
     public RestClientFactory restClientFactory(RestClient.Builder builder) {
         return new RestClientFactory(builder);
+    }
+
+    /** A token call client per OAuth2 connector, with its {@code auth.properties} timeouts. */
+    @Bean
+    @ConditionalOnMissingBean
+    public TokenRequestClientRegistry tokenRequestClientRegistry(
+            IntegrationProperties integrationProperties,
+            RestClientFactory restClientFactory) {
+        return new TokenRequestClientRegistry(integrationProperties, restClientFactory);
     }
 
     /** A client per connector with a {@code timeout} block, the shared {@code integrationRequestClient} otherwise. */

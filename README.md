@@ -106,6 +106,9 @@ integration:
           access-token-path: access_token          # trường chứa token trong response; mặc định "token"
           client-auth-method: client_secret_basic  # từ 2.7.9; mặc định client_secret_post
           skew-seconds: 60                         # mặc định 60
+          connect-timeout-ms: 5000                 # từ 2.8.1; mặc định 5000, mỗi lần gọi lấy token
+          read-timeout-ms: 10000                   # từ 2.8.1; mặc định 10000, mỗi lần gọi lấy token
+          max-attempts: 3                          # mặc định 3 (wait-duration-ms mặc định 200)
         headers:                                   # tùy chọn, chỉ gửi kèm lời gọi lấy token
           Content-Type: application/x-www-form-urlencoded
 ```
@@ -117,6 +120,10 @@ integration:
 - **Cache token** (Redis): khóa `<tenant>:oauth2-credentials:<token-url>:<16 ký tự SHA-256 của client-id|scope>` (từ 2.7.9; trước đó chỉ theo `token-url`, nên hai connector cùng identity server nhưng khác client / scope dùng nhầm token của nhau). Nâng lên 2.7.9, mỗi connector lấy token mới một lần; khóa cũ không có TTL, nằm lại trong Redis, không ảnh hưởng.
 - **Gia hạn** (từ 2.7.9): token được lấy lại khi còn ≤ `skew-seconds` tới `exp` (trước đó chỉ khi đã quá `exp`) hoặc khi đối tác trả 401. Khoảng gia hạn sớm không vượt nửa thời gian sống của token (token sống 40 s thì gia hạn khi còn 20 s), nên token sống ngắn vẫn được cache như trước. Token lưu trong Redis với TTL = thời gian còn lại − khoảng đó. Token không có `exp`: cache không TTL và chỉ gia hạn khi 401, như trước.
 - Token phải là JWT (đọc `exp`). `oauth2-password` chưa đổi ở 2.7.9 (khóa cache vẫn theo `token-url`, không dùng `skew-seconds`).
+- **Timeout lấy token** (từ 2.8.1, cả `oauth2-credentials` lẫn `oauth2-password`): mỗi connector OAuth2 có một client lấy token riêng, tạo lúc khởi động, với `connect-timeout-ms` / `read-timeout-ms` trong `auth.properties` (mặc định 5000 / 10000). Hai giá trị này chỉ giới hạn lời gọi lấy token; khối `timeout` của connector chỉ giới hạn lời gọi đối tác. Trước 2.8.1 lời gọi lấy token đi qua `integrationRestClient` chung, không có timeout (hai key trên có khai báo nhưng không được dùng): token URL không trả lời thì luồng gọi bị giữ mãi.
+  - Lời gọi lấy token được thử lại theo `max-attempts` của `auth.properties` (lỗi mạng và timeout đều thử lại). Chờ tối đa khi token URL treo ≈ `max-attempts × (connect-timeout-ms + read-timeout-ms) + (max-attempts − 1) × wait-duration-ms`: mặc định 3 × 15 s + 0,4 s ≈ 45,4 s. Connector có ngân sách thời gian chặt (lời gọi chạy sau một lời gọi dài, trước `deadline-ms` của task) nên giảm `max-attempts` hoặc timeout.
+  - Giá trị ≤ 0 hoặc không phải số: service không khởi động.
+  - Token còn hạn trong Redis thì không gọi token URL; timeout chỉ có tác dụng lúc lấy token mới.
 
 ### 4. Database
 
@@ -376,7 +383,7 @@ integration:
         request-budget-ms: 27000  # từ 2.7.8, tùy chọn: request (tính từ lúc vào service) phải xong chờ trong 27 s; > 0
 ```
 
-- **`timeout`:** connector có khối này được `RestClient` riêng (HttpClient của JDK qua `JdkClientHttpRequestFactory`, converter lấy từ `RestClient.Builder` của service), tạo một lần lúc khởi động. Connector khác dùng `integrationRestClient` chung.
+- **`timeout`:** connector có khối này được `RestClient` riêng (HttpClient của JDK qua `JdkClientHttpRequestFactory`, converter lấy từ `RestClient.Builder` của service), tạo một lần lúc khởi động. Connector khác dùng `integrationRestClient` chung. Khối này không giới hạn lời gọi lấy token OAuth2: lời gọi đó dùng `auth.properties.connect-timeout-ms` / `read-timeout-ms` (từ 2.8.1, xem mục "Auth `oauth2-credentials`").
 - **Handler:** service viết `AsyncIntegrationHandler<I, P>` (bean Spring) cho mỗi loại lời gọi: `prepare` (trong transaction của action, dựng payload + `context`), `call` (chỉ gọi đối tác), `classify` (2xx), `classifyError` (non-2xx có nghĩa nghiệp vụ, ví dụ "already exists"), `onSucceeded` / `onFailed` / `onUnconfirmed`, `onAlreadyDone`, `afterSucceededCommit`. `action()` mặc định là tên connector; hai handler cùng connector phải đặt `action()` khác nhau. Từ 2.7.6 không còn `payloadType()` (service xóa method này, kể cả `@Override`).
 - **Dữ liệu lưu trên task:** chỉ `PreparedCall.context()` (cột `context`); payload chỉ đi trong bộ nhớ tới `call`, không lưu. Worker (cả khi ghi kết quả sau `inline-wait-ms`) và callback trong request vẫn có payload trong `IntegrationTaskContext`; job quét và `resolve` dựng lại task từ bảng nên chỉ có `context`, `getPayload()` là `null`: cần thêm dữ liệu thì đọc lại bản ghi từ DB.
 - **Gọi:** trong `@Handler`, đúng chỗ gọi đối tác: `IntegrationTaskView task = dispatcher.dispatch(actionContext, handler, input);`

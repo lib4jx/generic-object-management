@@ -22,7 +22,11 @@ public class RestClientFactory {
     }
 
     public RestClient create(ConnectorProperties props) {
-        TimeoutProperties timeout = props.getTimeout() == null ? new TimeoutProperties() : props.getTimeout();
+        return createWithTimeout(props.getTimeout() == null ? new TimeoutProperties() : props.getTimeout());
+    }
+
+    /** A client with these timeouts; a null value is no limit. */
+    public RestClient createWithTimeout(TimeoutProperties timeout) {
         // redirects as Spring Boot's default JDK client of the shared integrationRestClient
         HttpClient.Builder httpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL);
         if (timeout.getConnectMs() != null) {

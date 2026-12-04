@@ -5,7 +5,7 @@ import lombok.Data;
 import java.util.Map;
 
 @Data
-public class OAuth2PasswordProperties {
+public class OAuth2PasswordProperties implements OAuth2TokenTimeouts {
 
     private String tokenUrl;
 
@@ -19,9 +19,10 @@ public class OAuth2PasswordProperties {
     // optional
     private int maxAttempts = 3;
     private long waitDurationMs = 200;
-    private long connectTimeoutMs = 3000;
-
-    private long readTimeoutMs = 5000;
+    /** Longest wait to open the connection to the token URL, per attempt. */
+    private long connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
+    /** Longest wait for the token URL's answer, per attempt. */
+    private long readTimeoutMs = DEFAULT_READ_TIMEOUT_MS;
 
     private boolean cacheToken = true;
 

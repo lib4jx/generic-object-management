@@ -5,6 +5,7 @@ import com.auth0.jwt.algorithms.Algorithm;
 import com.msm.core.objects.cache.RedisCacheOperator;
 import com.msm.core.objects.config.IntegrationProperties;
 import com.msm.core.objects.integration.RequestClient;
+import com.msm.core.objects.integration.TokenRequestClientRegistry;
 import com.msm.core.objects.integration.context.HttpRequestContext;
 import com.msm.core.objects.integration.data.AuthProviderProperties;
 import com.msm.core.objects.integration.data.ConnectorProperties;
@@ -58,7 +59,7 @@ class CachedOAuth2TokenProviderTest {
 
     @BeforeEach
     void setUp() {
-        provider = new CachedOAuth2TokenProvider(requestClient, retryExecutor, integrationProperties, redisCacheOperator);
+        provider = new CachedOAuth2TokenProvider(new TokenRequestClientRegistry(requestClient), retryExecutor, integrationProperties, redisCacheOperator);
     }
 
     private void connector(String name, Map<String, String> properties, Map<String, String> headers) {

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.msm.core.commons.Utils;
 import com.msm.core.objects.cache.RedisCacheOperator;
 import com.msm.core.objects.config.IntegrationProperties;
-import com.msm.core.objects.integration.RequestClient;
+import com.msm.core.objects.integration.TokenRequestClientRegistry;
 import com.msm.core.objects.integration.auth.RedisKeyGeneratorOptimized;
 import com.msm.core.objects.integration.auth.common.TokenProvider;
 import com.msm.core.objects.integration.auth.enums.OAuth2ClientAuthMethod;
@@ -39,7 +39,8 @@ public class CachedOAuth2TokenProvider implements TokenProvider {
     /** Hex characters of the SHA-256 of client id and scope kept in the cache key. */
     private static final int CLIENT_KEY_LENGTH = 16;
 
-    private final RequestClient requestClient;
+    /** Token call client per connector, with the {@code auth.properties} timeouts. */
+    private final TokenRequestClientRegistry requestClients;
     private final RetryExecutor retryExecutor;
     private final IntegrationProperties integrationProperties;
     private final RedisCacheOperator redisCacheOperator;
@@ -101,14 +102,14 @@ public class CachedOAuth2TokenProvider implements TokenProvider {
     private OAuth2Token retryFetchToken(HttpRequestContext ctx, OAuth2Properties oAuth2Context) {
         HttpRequestContext authRequestContext = createAuthContext(ctx.getConnectorName(), oAuth2Context);
         try {
-            return retryExecutor.execute(authRequestContext, () -> fetchToken(oAuth2Context));
+            return retryExecutor.execute(authRequestContext, () -> fetchToken(ctx.getConnectorName(), oAuth2Context));
         } catch (Exception ex) {
             ctx.addEvents(authRequestContext.getEvents());
             throw ex;
         }
     }
 
-    private OAuth2Token fetchToken(OAuth2Properties oAuth2Context) {
+    private OAuth2Token fetchToken(String connectorName, OAuth2Properties oAuth2Context) {
         final boolean basicAuth = OAuth2ClientAuthMethod.fromValue(oAuth2Context.getClientAuthMethod())
                 == OAuth2ClientAuthMethod.CLIENT_SECRET_BASIC;
         HttpHeaders headers = new HttpHeaders();
@@ -124,7 +125,7 @@ public class CachedOAuth2TokenProvider implements TokenProvider {
             headers.add(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
         }
         Map<String, String> formBody = buildBody(oAuth2Context, basicAuth);
-        Object response = requestClient.post(
+        Object response = requestClients.get(connectorName).post(
                 oAuth2Context.getTokenUrl(),
                 "",
                 headers,

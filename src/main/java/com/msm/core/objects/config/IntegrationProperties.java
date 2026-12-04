@@ -7,6 +7,7 @@ import com.msm.core.objects.integration.data.AsyncProperties;
 import com.msm.core.objects.integration.data.AuthProviderProperties;
 import com.msm.core.objects.integration.data.ConnectorProperties;
 import com.msm.core.objects.integration.data.TimeoutProperties;
+import com.msm.core.objects.integration.data.outh2.OAuth2TokenTimeouts;
 import lombok.Data;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -39,6 +40,7 @@ public class IntegrationProperties implements InitializingBean {
 
     private void validateConnector(String name, ConnectorProperties connector) {
         validateOAuth2ClientAuth(name, connector.getAuth());
+        validateOAuth2TokenTimeouts(name, connector.getAuth());
         TimeoutProperties timeout = connector.getTimeout();
         if (timeout != null) {
             requirePositive(name, "timeout.connect-ms", timeout.getConnectMs());
@@ -87,6 +89,21 @@ public class IntegrationProperties implements InitializingBean {
                     + OAuth2ClientAuthMethod.CLIENT_SECRET_BASIC.getValue()
                     + " sends a form body, it cannot be combined with strict-json-mode: true");
         }
+    }
+
+    /** {@code connect-timeout-ms} / {@code read-timeout-ms} of the token call of an OAuth2 connector (2.8.1): numbers > 0. */
+    private void validateOAuth2TokenTimeouts(String name, AuthProviderProperties auth) {
+        final OAuth2TokenTimeouts timeouts;
+        try {
+            timeouts = OAuth2TokenTimeouts.of(auth);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException(CONNECTOR_PREFIX + name + ".auth.properties: " + ex.getMessage(), ex);
+        }
+        if (timeouts == null) {
+            return;
+        }
+        requirePositive(name, "auth.properties.connect-timeout-ms", timeouts.getConnectTimeoutMs());
+        requirePositive(name, "auth.properties.read-timeout-ms", timeouts.getReadTimeoutMs());
     }
 
     private void validateInlineWait(String name, long inlineWaitMs, long deadlineMs) {
