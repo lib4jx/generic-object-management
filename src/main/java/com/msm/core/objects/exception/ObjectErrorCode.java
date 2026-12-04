@@ -17,7 +17,9 @@ public enum ObjectErrorCode implements ErrorCode {
     /** The action waited {@code async.inline-wait-ms} without a result; the task goes on in the background (HTTP 409). */
     INTEGRATION_TASK_PROCESSING("integration.task.processing"),
     /** The request spent {@code async.request-budget-ms} before the call: nothing sent, no task (since 2.7.8). */
-    INTEGRATION_TASK_REQUEST_BUDGET_EXCEEDED("integration.task.request_budget_exceeded");
+    INTEGRATION_TASK_REQUEST_BUDGET_EXCEEDED("integration.task.request_budget_exceeded"),
+    /** {@code DistributedLockService}: the lock stayed held by another request for the whole wait (HTTP 409). */
+    LOCK_BUSY("lock.busy");
 
     private final String code;
 

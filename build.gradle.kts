@@ -151,6 +151,11 @@ dependencies {
     implementation("org.apache.commons:commons-csv:1.14.1")
 
     implementation("org.springframework.data:spring-data-redis")
+    // Distributed lock (com.msm.core.objects.lock): only for a service that adds spring-integration-redis itself.
+    // compileOnly keeps it out of the published pom, so services without it do not get Spring Integration
+    // (and Boot's @EnableIntegration) on their classpath.
+    compileOnly("org.springframework.integration:spring-integration-redis")
+    testImplementation("org.springframework.integration:spring-integration-redis")
 
 
     //AWS S3

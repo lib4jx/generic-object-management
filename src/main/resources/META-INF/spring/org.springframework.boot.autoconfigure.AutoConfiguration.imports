@@ -1,1 +1,2 @@
 com.msm.core.objects.MsmAutoConfiguration
+com.msm.core.objects.lock.DistributedLockAutoConfiguration

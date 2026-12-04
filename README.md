@@ -456,6 +456,54 @@ ALTER TABLE integration_task DROP COLUMN IF EXISTS attempt_id, DROP COLUMN IF EX
 
 Kiểm lại cấu hình: connector bật async có `timeout.connect-ms + timeout.read-ms >= async.deadline-ms` thì 2.7.8 không khởi động (trước đó chỉ cần `deadline-ms > read-ms`).
 
+## Distributed lock
+
+Từ 2.8.1. Khóa dùng chung giữa các instance của service (Redis), cho việc không được chạy hai lần cùng lúc: hai lần bấm trên cùng một bản ghi, job chạy trên nhiều pod. Bên dưới là `RedisLockRegistry` của Spring Integration (spin lock), tự gia hạn trong lúc giữ khóa.
+
+**Bật:** GOM khai `spring-integration-redis` là `compileOnly`, nên service muốn dùng phải tự thêm (version do BOM của Spring Boot quản lý):
+
+```kotlin
+implementation("org.springframework.integration:spring-integration-redis")
+```
+
+```xml
+<dependency>
+    <groupId>org.springframework.integration</groupId>
+    <artifactId>spring-integration-redis</artifactId>
+</dependency>
+```
+
+Không thêm thì không có bean `DistributedLockService`, và service không có Spring Integration trên classpath. Có thêm thì Spring Boot tự bật `@EnableIntegration` (`IntegrationAutoConfiguration`): có thêm các bean `errorChannel`, `nullChannel`, và `taskScheduler` nếu service chưa có. Service có `@EnableScheduling` vẫn dùng `taskScheduler` như cũ.
+
+```yaml
+objects:
+  lock:
+    registry-key: order-service   # prefix key Redis "<registry-key>:<key>"; mặc định spring.application.name
+    expire-after-ms: 30000        # mặc định 30000; key sống bấy lâu nếu không được gia hạn (pod chết)
+```
+
+Thiếu cả `registry-key` lẫn `spring.application.name`, hoặc `expire-after-ms` ≤ 0: service không khởi động. `registry-key` tách key của các service dùng chung một Redis.
+
+```java
+private final DistributedLockService lockService;
+
+// chờ tối đa 3 s; không lấy được thì DistributedLockBusyException
+LineActionPage page = lockService.executeLocked("drp-line:" + lineId, Duration.ofSeconds(3), () -> apply(claims));
+lockService.runLocked("kpi:" + periodId, Duration.ZERO, () -> calculate(periodId));
+
+// không chờ: false khi đang có instance khác giữ (job bỏ qua lượt này)
+boolean ran = lockService.tryRunLocked("outbox:dms", this::relay);
+```
+
+- **Bận:** `executeLocked` / `runLocked` ném `DistributedLockBusyException` (mã `lock.busy`, params `key`, `waitMs`, message "Dữ liệu đang được một thao tác khác xử lý, vui lòng thử lại sau ít phút"). Service trả HTTP 409 như `IntegrationTaskInProgressException`: thêm handler vào `GlobalExceptionHandler`. Bị interrupt trong lúc chờ cũng tính là bận (cờ interrupt được giữ).
+- **Lỗi của action** được ném ra nguyên vẹn, khóa vẫn được nhả.
+- **Gia hạn:** trong lúc action chạy, key được gia hạn mỗi `expire-after-ms / 3`, nên việc dài bao lâu cũng không mất khóa. Pod chết thì khóa tự nhả sau tối đa `expire-after-ms`. Scheduler gia hạn là thread riêng của lib (`msm-lock-renewal-`), không phải bean.
+- **Mất khóa lúc nhả** (key đã hết hạn / bị xóa, hoặc Redis lỗi): log ERROR `[DISTRIBUTED-LOCK]`, **giữ kết quả** của action (dữ liệu có thể đã commit), không ném lỗi.
+- **Gọi ngoài `@Transactional`**: khóa phải bao cả lúc commit; lấy khóa bên trong transaction thì instance khác có thể vào trước khi dữ liệu commit.
+- **Key** do service tự đặt; lib không thêm tenant (job không có request context, key của job và của request phải giống nhau).
+- **Giới hạn:** một Redis (không phải Redlock): khi Redis failover sang replica chưa kịp nhận key, khóa có thể mất. Chặn trùng chắc chắn vẫn phải dựa vào kiểm trạng thái khi ghi DB.
+- Khóa reentrant trong cùng thread. Một lần chờ có thể kéo dài tới khoảng 2 × `wait` (Spring chờ khóa trong JVM rồi mới chờ Redis).
+
 ## Import / Export
 
 ### Import
