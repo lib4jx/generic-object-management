@@ -64,6 +64,8 @@ import com.msm.core.objects.dataexchange.imports.ImportConfigService;
 import com.msm.core.objects.dataexchange.imports.ImportDetailsService;
 import com.msm.core.objects.dataexchange.imports.ImportFileService;
 import com.msm.core.objects.dataexchange.imports.ImportDataProcessor;
+import com.msm.core.objects.dataexchange.imports.ImportErrorMessageResolver;
+import com.msm.core.objects.dataexchange.imports.ImportErrorMessages;
 import com.msm.core.objects.dataexchange.imports.ImportDataService;
 import com.msm.core.objects.dataexchange.imports.ImportDataTransactionExecutor;
 import com.msm.core.objects.dataexchange.imports.ImportErrorService;
@@ -1195,7 +1197,8 @@ public class MsmAutoConfiguration {
             ImportConfigService importConfigService,
             ImportDataExecutor importDataExecutor,
             ImportJobService importJobService,
-            ImportErrorService importErrorService
+            ImportErrorService importErrorService,
+            ImportErrorMessages importErrorMessages
     ) {
         return new ImportExcelService(
                 internalObjectQueryRepository,
@@ -1206,7 +1209,8 @@ public class MsmAutoConfiguration {
                 importConfigService,
                 importDataExecutor,
                 importJobService,
-                importErrorService
+                importErrorService,
+                importErrorMessages
         );
     }
 
@@ -1388,11 +1392,20 @@ public class MsmAutoConfiguration {
     //ProcessInsertUpdateBatch
     @Bean("processInsertUpdateBatch")
     public ImportDataProcessor processInsertUpdateBatch(
-            ImportDataTransactionExecutor transactionExecutor
+            ImportDataTransactionExecutor transactionExecutor,
+            ImportErrorMessages importErrorMessages
     ) {
         return new ImportDataProcessor(
-                transactionExecutor
+                transactionExecutor,
+                importErrorMessages
         );
+    }
+
+    /** Messages for the user of import errors; a service adds its own reading with an ImportErrorMessageResolver bean. */
+    @Bean("importErrorMessages")
+    @ConditionalOnMissingBean(ImportErrorMessages.class)
+    public ImportErrorMessages importErrorMessages(ObjectProvider<ImportErrorMessageResolver> resolvers) {
+        return new ImportErrorMessages(resolvers.orderedStream().toList());
     }
 
     @Bean("importTransactionExecutor")

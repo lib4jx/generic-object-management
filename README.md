@@ -554,6 +554,18 @@ imports:
   - Cell mapping mặc định (ngày, số, boolean…) không chuyển được giá trị thì báo "<field> loại dữ liệu không hợp lệ" (như kiểm kiểu của commons), thay cho câu của bộ đọc.
   - `@ImportCellMappingHandler` thay cell mapping mặc định của field đó: field ngày / số thì handler tự chuyển giá trị.
   - CSV chưa đổi: row / cell mapping throw thì cả job lỗi.
+- **Câu lỗi của exception do service ném ra** (từ 2.8.2): file lỗi (dòng bị hook tạo / sửa từ chối lúc ghi, dòng lỗi row / cell mapping) và câu lỗi của job lấy câu mà bean `ImportErrorMessageResolver` của service đọc được từ exception hoặc một cause của nó, trước cách GOM tự suy ra câu lỗi. Service có lớp lỗi riêng (message là cả chuỗi `ErrorDetail`) nên khai một bean đọc câu của từng `ErrorDetail`:
+
+```java
+@Component
+class ServiceImportErrorMessageResolver implements ImportErrorMessageResolver {
+    public Optional<String> resolve(Throwable exception) {
+        return exception instanceof Errors errors ? Optional.of(join(errors.getDetails())) : Optional.empty();
+    }
+}
+```
+
+  Không có bean nào thì giữ cách cũ. `ImportRowException` luôn giữ nguyên câu của nó.
 - **Transaction:** mỗi lô và mỗi lần đổi trạng thái chạy trong `REQUIRES_NEW`. Lô lỗi được chạy lại từng dòng một.
 - **Import lỗi:** job chuyển sang `FAILED`, kèm `errorMessage` và `completedAt`.
 

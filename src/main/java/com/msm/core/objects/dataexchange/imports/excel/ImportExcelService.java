@@ -15,6 +15,7 @@ import com.msm.core.objects.dataexchange.DataHelper;
 import com.msm.core.objects.dataexchange.ErrorHelper;
 import com.msm.core.objects.dataexchange.imports.ErrorType;
 import com.msm.core.objects.dataexchange.imports.ImportCellMappingException;
+import com.msm.core.objects.dataexchange.imports.ImportErrorMessages;
 import com.msm.core.objects.dataexchange.imports.ImportConfigService;
 import com.msm.core.objects.dataexchange.imports.ImportParentRows;
 import com.msm.core.objects.dataexchange.imports.ImportErrorService;
@@ -101,6 +102,7 @@ public class ImportExcelService {
     private final ImportDataExecutor importDataExecutor;
     private final ImportJobService importJobService;
     private final ImportErrorService importErrorService;
+    private final ImportErrorMessages importErrorMessages;
     private final Map<UUID, Map<Integer, String>> ATTRIBUTE_HEADER_CACHE = new ConcurrentHashMap<>();
     private final ImportParentRows importParentRows = new ImportParentRows();
 
@@ -258,7 +260,7 @@ public class ImportExcelService {
 
             return finishValidation(importValidation.importId());
         } catch (Exception e) {
-            importJobService.makeJobValidateFailed(importId, ErrorHelper.resolveErrorMessage(e));
+            importJobService.makeJobValidateFailed(importId, messageOf(e));
             if(!errors.isEmpty()) {
                 importErrorService.insertErrorsIgnoreDuplicate(errors);
             }
@@ -281,7 +283,7 @@ public class ImportExcelService {
         try {
             rowData = importDataExecutor.rowMapping(importId, attributeHeader, rowRawRow);
         } catch (Exception e) {
-            state.refuse(rowError(importId, rowRawRow.rowNumber(), null, ErrorHelper.resolveErrorMessage(e), ErrorType.ROW_MAPPING_ERROR, null));
+            state.refuse(rowError(importId, rowRawRow.rowNumber(), null, messageOf(e), ErrorType.ROW_MAPPING_ERROR, null));
             return null;
         }
         if (Utils.CL.isEmpty(rowData)) {
@@ -300,10 +302,15 @@ public class ImportExcelService {
         try {
             importDataExecutor.cellMapping(importId, rowRawRow.objectName(), attributeHeader, rowData);
         } catch (ImportCellMappingException e) {
-            state.refuse(rowError(importId, rowRawRow.rowNumber(), e.getFieldName(), ErrorHelper.resolveErrorMessage(e), ErrorType.CELL_MAPPING_ERROR, rowData));
+            state.refuse(rowError(importId, rowRawRow.rowNumber(), e.getFieldName(), messageOf(e), ErrorType.CELL_MAPPING_ERROR, rowData));
             return null;
         }
         return ImportRow.of(rowRawRow.rowNumber(), rowData);
+    }
+
+    /** The message for the user: the service's own (ImportErrorMessages), else the lib's resolution. */
+    private String messageOf(Exception e) {
+        return importErrorMessages.of(e).orElseGet(() -> ErrorHelper.resolveErrorMessage(e));
     }
 
     private DataRecord rowError(UUID importId, long rowNumber, String field, String message, String errorCode, Map<String, Object> rowData) {

@@ -7,6 +7,7 @@ import com.msm.core.dynamicquery.ObjectMetadataFactory;
 import com.msm.core.objects.dataexchange.imports.ErrorType;
 import com.msm.core.objects.dataexchange.imports.ImportCellMappingException;
 import com.msm.core.objects.dataexchange.imports.ImportConfigService;
+import com.msm.core.objects.dataexchange.imports.ImportErrorMessages;
 import com.msm.core.objects.dataexchange.imports.ImportErrorService;
 import com.msm.core.objects.dataexchange.imports.ImportJobService;
 import com.msm.core.objects.dataexchange.imports.ImportRowException;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,7 +47,9 @@ class ImportRowReadTest {
     private final ImportDataExecutor executor = mock(ImportDataExecutor.class);
     private final ImportExcelService service = new ImportExcelService(mock(ObjectQueryRepository.class), mock(ActionExecutor.class),
             mock(ReferenceProcessService.class), mock(ExcelOriginalMultipartAsyncService.class), mock(S3FileUtils.class),
-            mock(ImportConfigService.class), executor, mock(ImportJobService.class), mock(ImportErrorService.class));
+            mock(ImportConfigService.class), executor, mock(ImportJobService.class), mock(ImportErrorService.class),
+            new ImportErrorMessages(List.of(exception -> exception instanceof ServiceRefusal refusal
+                    ? Optional.of(refusal.userMessage) : Optional.empty())));
     private final List<DataRecord> errors = new ArrayList<>();
     private final ImportExcelService.RowReadState state = new ImportExcelService.RowReadState(errors);
     private final RawRow<Row> raw = RawRow.of(5, OBJECT, mock(Row.class));
@@ -98,6 +102,19 @@ class ImportRowReadTest {
     }
 
     @Test
+    void theMessageOfAServiceExceptionIsTheOneItsResolverReads() {
+        // Arrange: the service's own exception, whose message is not for the user
+        when(executor.rowMapping(any(), any(), any())).thenThrow(new ServiceRefusal("Mã khách hàng đã ngừng hoạt động."));
+
+        // Act
+        read();
+
+        // Assert
+        assertThat(errors).singleElement()
+                .satisfies(error -> assertThat(error.get(ImportErrorMeta.ERROR_MESSAGE)).isEqualTo("Mã khách hàng đã ngừng hoạt động."));
+    }
+
+    @Test
     void aBlankRowIsSkippedWithoutError() {
         // Arrange
         when(executor.rowMapping(any(), any(), any())).thenReturn(Map.of());
@@ -138,6 +155,16 @@ class ImportRowReadTest {
         assertThatThrownBy(() -> cellExecutor.cellMapping(importId, OBJECT, HEADER, rowData))
                 .isInstanceOf(ImportCellMappingException.class)
                 .satisfies(e -> assertThat(((ImportCellMappingException) e).getFieldName()).isEqualTo("quantity"));
+    }
+
+    /** An exception of a service, as its own error class: the message holds the whole error detail. */
+    private static final class ServiceRefusal extends RuntimeException {
+        private final String userMessage;
+
+        ServiceRefusal(String userMessage) {
+            super("[ErrorDetail(code=0203400001, message=" + userMessage + ")]");
+            this.userMessage = userMessage;
+        }
     }
 
     private ImportRow read() {

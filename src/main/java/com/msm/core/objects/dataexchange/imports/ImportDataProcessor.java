@@ -15,12 +15,14 @@ import java.sql.SQLIntegrityConstraintViolationException;
 import java.sql.SQLNonTransientConnectionException;
 import java.sql.SQLTimeoutException;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @RequiredArgsConstructor
 public class ImportDataProcessor {
 
     private final ImportDataTransactionExecutor transactionExecutor;
+    private final ImportErrorMessages importErrorMessages;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int processUpdateBatch(
@@ -243,6 +245,11 @@ public class ImportDataProcessor {
     }
 
     public String resolveErrorMessage(Exception e) {
+        // a message the service gives for its own exception (e.g. a hook refusing the row) comes first
+        Optional<String> serviceMessage = importErrorMessages.of(e);
+        if (serviceMessage.isPresent()) {
+            return serviceMessage.get();
+        }
 
         Throwable root = getRootCause(e);
         String message = root.getMessage();
