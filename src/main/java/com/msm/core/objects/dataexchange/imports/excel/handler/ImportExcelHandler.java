@@ -2,6 +2,7 @@ package com.msm.core.objects.dataexchange.imports.excel.handler;
 
 import com.msm.core.action.annotations.action.Handler;
 import com.msm.core.action.context.ActionContext;
+import com.msm.core.commons.Constants;
 import com.msm.core.commons.Utils;
 import com.msm.core.dynamicquery.ObjectMetadataFactory;
 import com.msm.core.metadata.ObjectMetadata;
@@ -11,6 +12,7 @@ import com.msm.core.objects.dataexchange.ColumnToAttributeMappingContext;
 import com.msm.core.objects.dataexchange.DataHelper;
 import com.msm.core.objects.dataexchange.imports.ImportConfigService;
 import com.msm.core.objects.dataexchange.imports.ImportDataService;
+import com.msm.core.objects.dataexchange.imports.ImportRowException;
 import com.msm.core.objects.dataexchange.imports.ImportValidationService;
 import com.msm.core.objects.dataexchange.imports.csv.FileReaderService;
 import com.msm.core.objects.dataexchange.imports.model.AttributeReferenceContext;
@@ -93,6 +95,15 @@ public class ImportExcelHandler {
     @Handler(action = ObjectActionNamed.Excel.CELL_MAPPING)
     public Object cellMapping(ActionContext<CellMappingContext> actionContext) {
         CellMappingContext mapperContext =  actionContext.getPayload();
+        try {
+            return convertCell(mapperContext);
+        } catch (RuntimeException e) {
+            // the row is refused with the message of the type check, not the parser's
+            throw new ImportRowException(Utils.STR.format(Constants.INVALID_DATA_TYPE, mapperContext.attribute().getFieldName()));
+        }
+    }
+
+    private Object convertCell(CellMappingContext mapperContext) {
         Map<String, Object> rowData = mapperContext.rowData();
         Object attrVal = rowData.get(mapperContext.attribute().getFieldName());
 

@@ -19,7 +19,9 @@ public enum ObjectErrorCode implements ErrorCode {
     /** The request spent {@code async.request-budget-ms} before the call: nothing sent, no task (since 2.7.8). */
     INTEGRATION_TASK_REQUEST_BUDGET_EXCEEDED("integration.task.request_budget_exceeded"),
     /** {@code DistributedLockService}: the lock stayed held by another request for the whole wait (HTTP 409). */
-    LOCK_BUSY("lock.busy");
+    LOCK_BUSY("lock.busy"),
+    /** Import: the code of a reference column is not found, so the row keeps the code of the file (since 2.8.2). */
+    REFERENCE_NOT_FOUND("REFERENCE_NOT_FOUND");
 
     private final String code;
 

@@ -14,6 +14,7 @@ import com.msm.core.objects.config.ObjectImportRegistry;
 import com.msm.core.objects.dataexchange.DataHelper;
 import com.msm.core.objects.dataexchange.ErrorHelper;
 import com.msm.core.objects.dataexchange.imports.ErrorType;
+import com.msm.core.objects.dataexchange.imports.ImportCellMappingException;
 import com.msm.core.objects.dataexchange.imports.ImportConfigService;
 import com.msm.core.objects.dataexchange.imports.ImportParentRows;
 import com.msm.core.objects.dataexchange.imports.ImportErrorService;
@@ -48,7 +49,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -211,8 +211,7 @@ public class ImportExcelService {
             // Import into one header (action import_details): every row gets the header, the file holds at most max-rows
             ImportContext parentContext = importJobService.contextOf(importId);
             ObjectImportRegistry.ParentConfig parentConfig = parentContext == null ? null : importConfigService.getParent(actionContext.getResource());
-            AtomicInteger dataRows = new AtomicInteger();
-            AtomicInteger parentErrors = new AtomicInteger();
+            RowReadState state = new RowReadState(errors);
             Consumer<RawRow<Row>> rowConsumer = rowRawRow -> {
 
                 Map<Integer, String> attributeHeader = getAttributeHeader(importId, objectMetadata, header, rowRawRow);
@@ -220,26 +219,9 @@ public class ImportExcelService {
                     return;
                 }
 
-
-                Map<String, Object> rowData = applyRowMapping(importId, attributeHeader, rowRawRow, errors);
-
-                if(Utils.CL.isNotEmpty(rowData)) {
-
-                    if (parentConfig != null) {
-                        if (parentConfig.getMaxRows() > 0 && dataRows.incrementAndGet() > parentConfig.getMaxRows()) {
-                            throw new IllegalArgumentException("The file has more than " + parentConfig.getMaxRows() + " rows");
-                        }
-                        String mismatch = importParentRows.fill(rowData, parentContext, parentConfig, objectMetadata);
-                        if (mismatch != null) {
-                            errors.add(parentError(importId, rowRawRow.rowNumber(), parentConfig.getField(), mismatch, rowData));
-                            parentErrors.incrementAndGet();
-                            return;
-                        }
-                    }
-
-                    applyCellMapping(importId, rowRawRow, attributeHeader, rowData, errors);
-
-                    batchBuffer.add(ImportRow.of(rowRawRow.rowNumber(), rowData));
+                ImportRow row = readRow(importId, objectMetadata, attributeHeader, rowRawRow, parentContext, parentConfig, state);
+                if (row != null) {
+                    batchBuffer.add(row);
                     if (batchBuffer.size() >= batchSize) {
                         executeBatchProcessing(importValidation.importId(), importValidation.importObjectName(), batchBuffer);
                         batchBuffer.clear();
@@ -265,12 +247,12 @@ public class ImportExcelService {
             if(!errors.isEmpty()) {
                 importErrorService.insertErrorsIgnoreDuplicate(errors);
             }
-            if (parentErrors.get() > 0) {
-                // rows given another header fail the validation like any other row in error
+            if (state.rowErrors() > 0) {
+                // rows refused while read (row / cell mapping, another header) fail the validation like any other row in error
                 internalObjectQueryRepository.updateWithExpressions(
                         ImportJobMeta.OBJECT_NAME,
                         ImportJobMeta.ID.getField().eq(importJobService.jobIdOf(importId)),
-                        Map.of(ImportJobMeta.ERROR_ROWS.getFieldName(), ImportJobMeta.ERROR_ROWS.getField().add(parentErrors.get()))
+                        Map.of(ImportJobMeta.ERROR_ROWS.getFieldName(), ImportJobMeta.ERROR_ROWS.getField().add(state.rowErrors()))
                 );
             }
 
@@ -288,25 +270,43 @@ public class ImportExcelService {
     }
 
 
-    private Map<String, Object> applyRowMapping(UUID importId, Map<Integer, String> attributeHeader, RawRow<Row> rowRawRow, List<DataRecord> errors) {
+    /**
+     * The row of the file mapped to the object's fields, or null when blank or refused. A refused row (its row mapping
+     * or a cell mapping threw, or it names another header) goes to the error file and counts as an error row; it is not
+     * staged (since 2.8.2; before, a mapping error was neither counted nor, for a cell, kept out of the batch).
+     */
+    ImportRow readRow(UUID importId, ObjectMetadata objectMetadata, Map<Integer, String> attributeHeader, RawRow<Row> rowRawRow,
+                      ImportContext parentContext, ObjectImportRegistry.ParentConfig parentConfig, RowReadState state) {
+        Map<String, Object> rowData;
         try {
-            return importDataExecutor.rowMapping(importId, attributeHeader, rowRawRow);
+            rowData = importDataExecutor.rowMapping(importId, attributeHeader, rowRawRow);
         } catch (Exception e) {
-            errors.add(DataRecord
-                    .of()
-                    .with(ImportErrorMeta.IMPORT_ID, importId)
-                    .with(ImportErrorMeta.ROW_NUMBER, rowRawRow.rowNumber())
-                    .with(ImportErrorMeta.ERROR_TYPE, ErrorType.VALIDATION_ERROR)
-                    .with(ImportErrorMeta.FIELD_NAME, null)
-                    .with(ImportErrorMeta.ERROR_MESSAGE, ErrorHelper.resolveErrorMessage(e))
-                    .with(ImportErrorMeta.ERROR_CODE, ErrorType.ROW_MAPPING_ERROR)
-                    .with(ImportErrorMeta.DATA, null)
-            );
+            state.refuse(rowError(importId, rowRawRow.rowNumber(), null, ErrorHelper.resolveErrorMessage(e), ErrorType.ROW_MAPPING_ERROR, null));
             return null;
         }
+        if (Utils.CL.isEmpty(rowData)) {
+            return null;
+        }
+        if (parentConfig != null) {
+            if (parentConfig.getMaxRows() > 0 && state.countDataRow() > parentConfig.getMaxRows()) {
+                throw new IllegalArgumentException("The file has more than " + parentConfig.getMaxRows() + " rows");
+            }
+            String mismatch = importParentRows.fill(rowData, parentContext, parentConfig, objectMetadata);
+            if (mismatch != null) {
+                state.refuse(rowError(importId, rowRawRow.rowNumber(), parentConfig.getField(), mismatch, ImportParentRows.PARENT_MISMATCH, rowData));
+                return null;
+            }
+        }
+        try {
+            importDataExecutor.cellMapping(importId, rowRawRow.objectName(), attributeHeader, rowData);
+        } catch (ImportCellMappingException e) {
+            state.refuse(rowError(importId, rowRawRow.rowNumber(), e.getFieldName(), ErrorHelper.resolveErrorMessage(e), ErrorType.CELL_MAPPING_ERROR, rowData));
+            return null;
+        }
+        return ImportRow.of(rowRawRow.rowNumber(), rowData);
     }
 
-    private DataRecord parentError(UUID importId, long rowNumber, String field, String message, Map<String, Object> rowData) {
+    private DataRecord rowError(UUID importId, long rowNumber, String field, String message, String errorCode, Map<String, Object> rowData) {
         return DataRecord
                 .of()
                 .with(ImportErrorMeta.IMPORT_ID, importId)
@@ -314,24 +314,31 @@ public class ImportExcelService {
                 .with(ImportErrorMeta.ERROR_TYPE, ErrorType.VALIDATION_ERROR)
                 .with(ImportErrorMeta.FIELD_NAME, field)
                 .with(ImportErrorMeta.ERROR_MESSAGE, message)
-                .with(ImportErrorMeta.ERROR_CODE, ImportParentRows.PARENT_MISMATCH)
+                .with(ImportErrorMeta.ERROR_CODE, errorCode)
                 .with(ImportErrorMeta.DATA, rowData);
     }
 
-    private void applyCellMapping(UUID importId, RawRow<Row> row,  Map<Integer, String> attributeHeader, Map<String, Object> rowDataParsed, List<DataRecord> errors) {
-        try {
-            importDataExecutor.cellMapping(importId, row.objectName(), attributeHeader, rowDataParsed);
-        } catch (Exception e) {
-            errors.add(DataRecord
-                    .of()
-                    .with(ImportErrorMeta.IMPORT_ID, importId)
-                    .with(ImportErrorMeta.ROW_NUMBER, row.rowNumber())
-                    .with(ImportErrorMeta.ERROR_TYPE, ErrorType.VALIDATION_ERROR)
-                    .with(ImportErrorMeta.FIELD_NAME, null)
-                    .with(ImportErrorMeta.ERROR_MESSAGE, ErrorHelper.resolveErrorMessage(e))
-                    .with(ImportErrorMeta.ERROR_CODE, ErrorType.CELL_MAPPING_ERROR)
-                    .with(ImportErrorMeta.DATA, rowDataParsed)
-            );
+    /** Errors of the rows refused while the sheet is read, and the counters of one validation. */
+    static final class RowReadState {
+        private final List<DataRecord> errors;
+        private int rowErrors;
+        private int dataRows;
+
+        RowReadState(List<DataRecord> errors) {
+            this.errors = errors;
+        }
+
+        void refuse(DataRecord error) {
+            errors.add(error);
+            rowErrors++;
+        }
+
+        int countDataRow() {
+            return ++dataRows;
+        }
+
+        int rowErrors() {
+            return rowErrors;
         }
     }
 

@@ -8,6 +8,7 @@ import com.msm.core.dynamicquery.ObjectMetadataFactory;
 import com.msm.core.metadata.ObjectMetadata;
 import com.msm.core.objects.ObjectActionNamed;
 import com.msm.core.objects.dataexchange.ColumnToAttributeMappingContext;
+import com.msm.core.objects.dataexchange.imports.ImportCellMappingException;
 import com.msm.core.objects.dataexchange.imports.model.BatchInsertDataContext;
 import com.msm.core.objects.dataexchange.imports.model.BatchInsertDataResult;
 import com.msm.core.objects.dataexchange.imports.model.BatchRowData;
@@ -90,7 +91,12 @@ public class ImportDataExecutor {
                         .payload(cellMappingContext)
                         .build();
 
-                Object columnDataValue = actionExecutor.execute(actionContext);;
+                Object columnDataValue;
+                try {
+                    columnDataValue = actionExecutor.execute(actionContext);
+                } catch (Exception e) {
+                    throw new ImportCellMappingException(attribute.getFieldName(), e);
+                }
                 rowData.put(attribute.getFieldName(), columnDataValue);
             }
         });

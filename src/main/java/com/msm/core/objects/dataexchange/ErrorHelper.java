@@ -1,5 +1,6 @@
 package com.msm.core.objects.dataexchange;
 
+import com.msm.core.objects.dataexchange.imports.ImportRowException;
 import org.apache.poi.EmptyFileException;
 import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ooxml.POIXMLException;
@@ -32,6 +33,12 @@ public class ErrorHelper {
 
     public static String resolveErrorMessage(Exception exception) {
         Throwable root = getRootCause(exception);
+
+        // a row refused by an import handler: its message is for the user as written
+        ImportRowException rowRefused = findCause(exception, ImportRowException.class);
+        if (rowRefused != null && rowRefused.getMessage() != null && !rowRefused.getMessage().isBlank()) {
+            return rowRefused.getMessage();
+        }
 
 
         // =========================================================
