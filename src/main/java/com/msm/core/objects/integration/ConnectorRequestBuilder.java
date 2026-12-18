@@ -57,7 +57,7 @@ public class ConnectorRequestBuilder {
     }
 
     public ConnectorRequestBuilder header(MultiValueMap<String, String> multiValueMap) {
-        headers.addAll(multiValueMap);
+        multiValueMap.forEach(headers::addAll);
         return this;
     }
 

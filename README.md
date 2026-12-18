@@ -28,10 +28,29 @@ dependencies {
 
 Yêu cầu:
 
-- Java 21 và Spring Boot 3.5.x.
+- Java 21 và Spring Boot 4.2.x (dòng 3.x, nhánh `3.x`). Service còn ở Spring Boot 3.5.x dùng dòng 2.x (nhánh `main`).
 - PostgreSQL, có extension `unaccent`.
 - Redis, nếu dùng OAuth token cho tích hợp.
 - S3 hoặc dịch vụ tương thích S3, nếu dùng import/export.
+
+### Dòng 3.x trên Spring Boot 4
+
+Boot 4 tách auto-configuration ra module riêng và mặc định dùng Jackson 3. GOM 3.x tự khai `spring-boot-starter-restclient`, `spring-boot-starter-data-redis`, `spring-boot-starter-aspectj` và `spring-boot-jackson2`. Service dùng GOM 3.x cần:
+
+- giữ JSON của HTTP (MVC, RestClient, Feign) trên Jackson 2, để response không đổi (Jackson 3 mặc định sắp field POJO theo alphabet):
+
+  ```yaml
+  spring:
+    http:
+      converters:
+        preferred-json-mapper: jackson2
+  ```
+
+- cột JSON của JPA vẫn đọc / ghi bằng Jackson 2: `spring.jpa.properties.hibernate.type.json_format_mapper: jackson`;
+- ghi đè version Jackson 2 bằng property `jackson-2-bom.version`. Ở Boot 4, `jackson-bom.version` là version của Jackson 3;
+- khai starter theo tên mới của Boot 4 (`spring-boot-starter-webmvc`, `spring-boot-starter-flyway`, `spring-boot-starter-data-redis`, `spring-boot-starter-aspectj`…) và BOM Spring Cloud 2026.0.x nếu dùng OpenFeign.
+
+`EnvironmentPostProcessor` của import / export đăng ký theo key mới `org.springframework.boot.EnvironmentPostProcessor`.
 
 ## Tích hợp vào service
 

@@ -9,7 +9,7 @@ plugins {
 
 dependencyManagement {
     imports {
-        mavenBom("org.springframework.boot:spring-boot-dependencies:3.5.16")
+        mavenBom("org.springframework.boot:spring-boot-dependencies:4.2.1")
     }
 }
 
@@ -47,12 +47,12 @@ val queryDslVersion = "6.10.1"
 val awssdkVersion = "2.29.47"
 
 //https://jitpack.io/#lib4jx/commons/3.1
-val msmCommonVersion = "2.4.6"
+val msmCommonVersion = "e6db7db71b"
 
 dependencies {
 
     // Spring core
-    implementation(platform("org.springframework.boot:spring-boot-dependencies:3.5.16"))
+    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.2.1"))
     constraints {
         implementation("org.apache.commons:commons-lang3:3.18.0")
     }
@@ -90,7 +90,7 @@ dependencies {
     annotationProcessor("org.projectlombok:lombok:1.18.30")
 
     //spring doc
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.7.0")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -138,7 +138,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jooq")
     implementation("org.jooq:jooq:3.21.1")
 
-    implementation("io.github.resilience4j:resilience4j-spring-boot3:2.4.0")
+    implementation("io.github.resilience4j:resilience4j-retry:2.4.0")
     implementation("com.auth0:java-jwt:4.4.0")
     implementation("com.jayway.jsonpath:json-path:3.0.0")
     implementation("org.springframework.boot:spring-boot-starter-cache")
@@ -150,7 +150,12 @@ dependencies {
     implementation("org.apache.poi:poi-ooxml:5.5.0")
     implementation("org.apache.commons:commons-csv:1.14.1")
 
-    implementation("org.springframework.data:spring-data-redis")
+    implementation("org.springframework.boot:spring-boot-starter-data-redis")
+    // Boot 4 splits these auto-configurations into their own modules: GOM needs RestClient.Builder,
+    // AOP for IntegrationLoggingAspect and the Jackson 2 ObjectMapper it injects
+    implementation("org.springframework.boot:spring-boot-starter-restclient")
+    implementation("org.springframework.boot:spring-boot-starter-aspectj")
+    implementation("org.springframework.boot:spring-boot-jackson2")
     // Distributed lock (com.msm.core.objects.lock): only for a service that adds spring-integration-redis itself.
     // compileOnly keeps it out of the published pom, so services without it do not get Spring Integration
     // (and Boot's @EnableIntegration) on their classpath.

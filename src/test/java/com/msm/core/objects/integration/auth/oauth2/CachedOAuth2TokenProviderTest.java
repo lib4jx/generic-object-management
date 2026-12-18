@@ -133,7 +133,7 @@ class CachedOAuth2TokenProviderTest {
         assertThat(token).isEqualTo(accessToken);
         HttpHeaders headers = sentHeaders();
         assertThat(headers.getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
-        assertThat(headers.containsKey(HttpHeaders.AUTHORIZATION)).isFalse();
+        assertThat(headers.containsHeader(HttpHeaders.AUTHORIZATION)).isFalse();
         assertThat(sentBody()).isEqualTo(Map.of(
                 "grant_type", "client_credentials",
                 "client_id", CLIENT_ID,
