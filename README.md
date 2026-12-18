@@ -37,7 +37,7 @@ Yêu cầu:
 
 Boot 4 tách auto-configuration ra module riêng và mặc định dùng Jackson 3. GOM 3.x tự khai `spring-boot-starter-restclient`, `spring-boot-starter-data-redis`, `spring-boot-starter-aspectj` và `spring-boot-jackson2`. Service dùng GOM 3.x cần:
 
-- giữ JSON của HTTP (MVC, RestClient, Feign) trên Jackson 2, để response không đổi (Jackson 3 mặc định sắp field POJO theo alphabet):
+- giữ JSON của HTTP (MVC, RestClient, Feign) trên Jackson 2, để response không đổi (Jackson 3 mặc định sắp field POJO theo alphabet). Thiếu property này thì GOM log WARN lúc khởi động (`JsonMapperPreferenceCheck`):
 
   ```yaml
   spring:

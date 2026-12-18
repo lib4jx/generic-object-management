@@ -41,6 +41,7 @@ import com.msm.core.objects.cache.RedisCacheOperatorService;
 import com.msm.core.objects.config.DynamicRulesFactory;
 import com.msm.core.objects.config.GenericObjectConfigProperties;
 import com.msm.core.objects.config.IntegrationProperties;
+import com.msm.core.objects.config.JsonMapperPreferenceCheck;
 import com.msm.core.objects.config.ObjectBeanConfigInitializing;
 import com.msm.core.objects.config.ObjectExportRegistry;
 import com.msm.core.objects.config.ObjectImportRegistry;
@@ -472,6 +473,12 @@ public class MsmAutoConfiguration {
     @ConditionalOnMissingBean
     public DynamicRulesFactory dynamicRulesFactory(ApplicationContext applicationContext) {
         return new DynamicRulesFactory(applicationContext);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public JsonMapperPreferenceCheck jsonMapperPreferenceCheck(Environment environment) {
+        return new JsonMapperPreferenceCheck(environment);
     }
 
     @Bean
