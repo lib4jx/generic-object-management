@@ -47,7 +47,7 @@ val queryDslVersion = "6.10.1"
 val awssdkVersion = "2.29.47"
 
 //https://jitpack.io/#lib4jx/commons/3.1
-val msmCommonVersion = "e6db7db71b"
+val msmCommonVersion = "3.0.0"
 
 dependencies {
 
