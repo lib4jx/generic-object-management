@@ -95,9 +95,8 @@ public class ObjectBeanConfigInitializing implements SmartInitializingSingleton 
             registerHook(bean, method, hookMap);
         }
 
-        Handler handler = AnnotatedElementUtils.findMergedAnnotation(method, Handler.class);
-        if (handler != null) {
-            registerHandler(bean, method, handler);
+        if (AnnotatedElementUtils.findMergedAnnotation(method, Handler.class) != null) {
+            registerHandler(bean, method);
         }
     }
 
@@ -113,13 +112,18 @@ public class ObjectBeanConfigInitializing implements SmartInitializingSingleton 
         ));
     }
 
-    private void registerHandler(Object bean, Method method, Handler handler) {
+    /**
+     * The condition is read like the key, from the annotation written on the method ({@code @ConversionHandler},
+     * {@code @CreateHandler}, ...). The merged {@code @Handler} of Spring 7 no longer takes {@code condition} from the
+     * composed annotation by name, so it would register every conditional handler as the default one.
+     */
+    private void registerHandler(Object bean, Method method) {
         AnnotationUtility annotationUtility = AnnotationUtility.getAnnotationConfig(method);
         String handlerKey = KeyDimensionResolver.resolveHandlerKey(annotationUtility);
         ActionHandlerFactory.register(handlerKey, ActionDefinitionExecutor.create(
                 bean,
                 method,
-                resolveObject(handler.condition()))
+                resolveObject(annotationUtility.getCondition()))
         );
         SecuredPermissionAction securedPermission = AnnotatedElementUtils.findMergedAnnotation(method, SecuredPermissionAction.class);
         if (securedPermission != null) {
